@@ -59,7 +59,7 @@ struct Listings(std::sync::Mutex<std::collections::HashMap<String, Listing>>);
 /// When a listing was made, and the (id, name) of each server in it.
 type Listing = (std::time::Instant, Vec<(String, String, bool)>);
 
-const LISTING_AGE: Duration = Duration::from_secs(60);
+const LISTING_AGE: Duration = Duration::from_mins(1);
 const LISTING_PEOPLE: usize = 10_000;
 
 impl Listings {

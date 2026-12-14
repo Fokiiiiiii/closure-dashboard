@@ -253,8 +253,8 @@ mod tests {
     use serde_json::json;
     #[test]
     fn scales_and_kinds() {
-        assert_eq!(height(0, 4), 0.0);
-        assert_eq!(height(4, 4), 120.0);
+        assert!(height(0, 4).abs() < 1e-9);
+        assert!((height(4, 4) - 120.0).abs() < 1e-9);
         assert_eq!(ceiling(8), 8);
         assert_eq!(kind_index("warn"), 0);
         assert_eq!(kind_index("unrecognized"), 5);
