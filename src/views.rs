@@ -9,7 +9,7 @@ use crate::{
 
 pub(crate) fn page(l: Locale<'_>, _headers: &HeaderMap, content: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"{}\" dir=\"{}\" data-theme=\"auto\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><link rel=\"stylesheet\" href=\"/app.css\"><script src=\"/app.js\" defer></script></head><body>{content}</body></html>",
+        "<!doctype html><html lang=\"{}\" dir=\"{}\" data-theme=\"auto\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>{}</title><link rel=\"stylesheet\" href=\"/app.css\"><script src=\"/app.js\" defer></script></head><body>{content}</body></html>",
         escape(l.tag()),
         escape(l.dir()),
         l.text(keys::TITLE)
@@ -237,6 +237,40 @@ pub(crate) use transcripts::{
     TranscriptPageData, transcripts_page,
 };
 
+/// The sidebar's pages in the groups it shows them under: the server, the work of moderators and
+/// support, and the person's own account (whose pages are not tied to a server).
+const NAV_GROUPS: &[(&str, &[(&str, &str)])] = &[
+    (
+        keys::NAV_SERVER,
+        &[
+            ("", keys::OVERVIEW),
+            ("/modules", keys::MODULES),
+            ("/compose", keys::COMPOSE),
+            ("/settings", keys::SERVER_SETTINGS),
+            ("/permissions", keys::PERMISSIONS),
+            ("/history", keys::HISTORY),
+        ],
+    ),
+    (
+        keys::NAV_SUPPORT,
+        &[
+            ("/cases", keys::CASES),
+            ("/tickets", keys::TICKETS),
+            ("/tickets/tags", keys::TICKET_TAGS_TITLE),
+            ("/tickets/audit-log", keys::TICKET_AUDIT_LOG),
+            ("/transcripts", keys::TICKET_TRANSCRIPTS),
+            ("/tickets/gallery", keys::TICKET_GALLERY_TITLE),
+        ],
+    ),
+    (
+        keys::NAV_ACCOUNT,
+        &[
+            ("/notifications", keys::NOTIFICATIONS_TITLE),
+            ("/settings/notifications", keys::NOTIFICATION_SETTINGS_TITLE),
+        ],
+    ),
+];
+
 pub(crate) fn shell(
     l: Locale<'_>,
     headers: &HeaderMap,
@@ -247,44 +281,38 @@ pub(crate) fn shell(
     narrow: bool,
 ) -> String {
     let mut nav = String::new();
-    for (path, key) in [
-        ("", keys::OVERVIEW),
-        ("/modules", keys::MODULES),
-        ("/compose", keys::COMPOSE),
-        ("/settings", keys::SERVER_SETTINGS),
-        ("/cases", keys::CASES),
-        ("/tickets", keys::TICKETS),
-        ("/tickets/tags", keys::TICKET_TAGS_TITLE),
-        ("/tickets/audit-log", keys::TICKET_AUDIT_LOG),
-        ("/transcripts", keys::TICKET_TRANSCRIPTS),
-        ("/tickets/gallery", keys::TICKET_GALLERY_TITLE),
-        ("/notifications", keys::NOTIFICATIONS_TITLE),
-        ("/settings/notifications", keys::NOTIFICATION_SETTINGS_TITLE),
-        ("/history", keys::HISTORY),
-        ("/permissions", keys::PERMISSIONS),
-    ] {
-        let active = if key == current {
-            " aria-current=\"page\""
-        } else {
-            ""
-        };
-        let href = if matches!(path, "/notifications" | "/settings/notifications") {
-            path.to_owned()
-        } else {
-            format!("/g/{}{path}", escape(id))
-        };
+    for (group, items) in NAV_GROUPS {
         let _ = write!(
             nav,
-            "<a href=\"{href}\"{active}>{}{}</a>",
-            icon(page_icon(key), 16, "nav-icon"),
-            l.text(key)
+            "<div class=\"nav-group\" role=\"group\" aria-labelledby=\"{group}\"><span class=\"nav-heading\" id=\"{group}\">{}</span>",
+            l.text(group)
         );
+        for (path, key) in *items {
+            let active = if *key == current {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            let href = if matches!(*path, "/notifications" | "/settings/notifications") {
+                (*path).to_owned()
+            } else {
+                format!("/g/{}{path}", escape(id))
+            };
+            let _ = write!(
+                nav,
+                "<a href=\"{href}\"{active}>{}{}</a>",
+                icon(page_icon(key), 16, "nav-icon"),
+                l.text(key)
+            );
+        }
+        nav.push_str("</div>");
     }
     page(
         l,
         headers,
         &format!(
-            "<div class=\"shell\"><aside class=\"sidebar\"><div class=\"server-name\"><span class=\"avatar\">{}</span><span>{}</span></div><nav aria-label=\"{}\">{nav}</nav><div class=\"sidebar-footer\">{}</div></aside><div class=\"workspace\"><main class=\"content{}\">{content}</main></div></div>",
+            "<a class=\"skip-link\" href=\"#main\">{}</a><div class=\"shell\"><aside class=\"sidebar\"><div class=\"server-name\"><span class=\"avatar\">{}</span><span>{}</span></div><nav aria-label=\"{}\">{nav}</nav><div class=\"sidebar-footer\">{}</div></aside><div class=\"workspace\"><main id=\"main\" tabindex=\"-1\" class=\"content{}\">{content}</main></div></div>",
+            l.text(keys::SKIP_TO_CONTENT),
             avatar(name),
             escape(name),
             l.text(keys::NAVIGATION),
@@ -338,6 +366,33 @@ mod tests {
         assert!(pages[2].contains("action=\"/logout\""));
         assert!(!pages[2].contains("breadcrumb"));
         assert!(!pages[2].contains('⌄'));
+    }
+
+    #[test]
+    fn shell_groups_navigation_and_offers_a_skip_link() {
+        let catalogs = Catalogs::new(REGISTRY).unwrap();
+        let l = catalogs.locale("en");
+        let html = shell(
+            l,
+            &HeaderMap::new(),
+            "42",
+            "server",
+            keys::CASES,
+            "content",
+            false,
+        );
+        let skip = html.find("class=\"skip-link\" href=\"#main\"").unwrap();
+        let main = html.find("<main id=\"main\" tabindex=\"-1\"").unwrap();
+        assert!(skip < main);
+        assert_eq!(
+            html.matches("class=\"nav-group\"").count(),
+            NAV_GROUPS.len()
+        );
+        for (group, _) in NAV_GROUPS {
+            assert!(html.contains(&format!("aria-labelledby=\"{group}\"")));
+        }
+        assert!(html.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
+        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
     }
 
     #[test]

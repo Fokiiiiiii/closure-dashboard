@@ -51,11 +51,20 @@ pub(crate) fn overview(
     let leaves = members["leaves"].as_u64().unwrap_or(0);
     let message_total = messages["total"].as_u64().unwrap_or(0);
     let net = i128::from(joins) - i128::from(leaves);
+    // The change over the period, coloured by direction; the sign says it without the colour.
     let net = if members["by_day"].as_array().is_some_and(|a| {
         a.iter()
             .any(|d| !d["joins"].is_null() || !d["leaves"].is_null())
     }) {
-        format!("{net:+}")
+        format!(
+            "<small class=\"{}\">{net:+} · {}</small>",
+            match net.signum() {
+                1 => "up",
+                -1 => "down",
+                _ => "flat",
+            },
+            l.text(keys::IN_PERIOD)
+        )
     } else {
         String::new()
     };
@@ -84,11 +93,7 @@ pub(crate) fn overview(
             body,
             "<div class=\"card stat\"><div>{}</div><strong>{value}</strong>{}</div>",
             l.text(key),
-            if sub.is_empty() {
-                String::new()
-            } else {
-                format!("<small>{sub}</small>")
-            }
+            sub
         );
     }
     let _ = write!(
@@ -143,11 +148,12 @@ pub(crate) fn overview(
             .as_i64()
             .map_or_else(|| "—".into(), |v| l.relative_time(v, session::now()));
         let revoked = item["revoked"] == true;
+        let number = item["number"].as_u64().unwrap_or(0);
         let _ = write!(
             body,
-            "<tr{}><td>#{}</td><td><span class=\"pill\"><i class=\"legend-dot series-{}\"></i>{}</span>{}</td><td>{}</td><td>{}</td><td class=\"reason\" title=\"{}\">{}</td><td>{when}</td></tr>",
+            "<tr{}><td><a href=\"/g/{}/cases/{number}\">#{number}</a></td><td><span class=\"pill\"><i class=\"legend-dot series-{}\"></i>{}</span>{}</td><td>{}</td><td>{}</td><td class=\"reason\" title=\"{}\">{}</td><td>{when}</td></tr>",
             if revoked { " class=\"muted\"" } else { "" },
-            item["number"].as_u64().unwrap_or(0),
+            escape(id),
             index + 1,
             if index == 5 {
                 l.find(&format!("ed-o-{kind}"))

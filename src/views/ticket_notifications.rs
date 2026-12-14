@@ -74,7 +74,7 @@ pub(crate) fn ticket_notifications_page(
     let unread_count = state["unread_count"].as_i64().unwrap_or(0).max(0);
     let _ = write!(
         content,
-        r#"<p class="form-status" role="status">{}: {unread_count}</p>"#,
+        r#"<p class="form-status info" role="status">{}: {unread_count}</p>"#,
         l.text(keys::NOTIFICATIONS_UNREAD)
     );
     if unread_count > 0 {
@@ -250,13 +250,13 @@ pub(crate) fn ticket_notification_settings_page(
     if !email_available {
         let _ = write!(
             content,
-            r#"<p class="form-status" role="status">{}</p>"#,
+            r#"<p class="form-status info" role="status">{}</p>"#,
             l.text(keys::NOTIFICATION_EMAIL_NOT_CONFIGURED)
         );
     } else if !email_verified {
         let _ = write!(
             content,
-            r#"<p class="form-status" role="status">{}</p>"#,
+            r#"<p class="form-status info" role="status">{}</p>"#,
             l.text(keys::NOTIFICATION_EMAIL_NEEDS_VERIFIED)
         );
     }
@@ -292,7 +292,7 @@ pub(crate) fn ticket_notification_settings_page(
         } else if pending && !pending_address.is_empty() {
             let _ = write!(
                 content,
-                r#"<p class="form-status" role="status">{}: {}</p>"#,
+                r#"<p class="form-status info" role="status">{}: {}</p>"#,
                 l.text(keys::NOTIFICATION_EMAIL_PENDING),
                 escape(pending_address)
             );

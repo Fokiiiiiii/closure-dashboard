@@ -813,6 +813,12 @@ async fn tag_edit_finds_an_entry_past_the_first_page_of_a_name_search() {
         "the edited tag is on the second page of the list"
     );
     assert!(html.contains("entry 29"), "the edit form shows the tag");
+    for key in ["ticket-tags-save", "ticket-tags-create"] {
+        assert!(
+            !html.contains(&format!(">{key}<")),
+            "the submit button shows its translated label, not {key}"
+        );
+    }
 }
 
 #[tokio::test]

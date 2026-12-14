@@ -282,6 +282,7 @@ fn tag_editor(
     } else {
         keys::TICKET_TAGS_CREATE
     };
+    let submit_label = l.text(submit_key);
     let etag = format!("&quot;{revision}&quot;");
     let id_input = if edit {
         format!(
@@ -316,7 +317,7 @@ fn tag_editor(
         String::new()
     };
     let mut form = format!(
-        r#"<form class="card settings-card composer-edit" method="post" action="{action_url}" data-preview="{}"><div class="panel-heading"><h2>{}</h2></div><input type="hidden" name="etag" value="{etag}"><input type="hidden" name="key" value="{}"><input type="hidden" name="action" value="{action}">{state_fields}<label class="field"><span>{id_label}</span>{id_input}</label>{alias_toggle}{alias_sync_notice}<label class="field"><span>{body_label}</span><textarea name="body" rows="5" maxlength="2000">{}</textarea></label>{}<label class="field"><span>{article_label}</span><select name="article_id">{article_options}</select></label><button class="button" type="submit">{submit_key}</button></form>"#,
+        r#"<form class="card settings-card composer-edit" method="post" action="{action_url}" data-preview="{}"><div class="panel-heading"><h2>{}</h2></div><input type="hidden" name="etag" value="{etag}"><input type="hidden" name="key" value="{}"><input type="hidden" name="action" value="{action}">{state_fields}<label class="field"><span>{id_label}</span>{id_input}</label>{alias_toggle}{alias_sync_notice}<label class="field"><span>{body_label}</span><textarea name="body" rows="5" maxlength="2000">{}</textarea></label>{}<label class="field"><span>{article_label}</span><select name="article_id">{article_options}</select></label><button class="button primary" type="submit">{submit_label}</button></form>"#,
         escape(&preview_url),
         l.text(title_key),
         escape(&key),

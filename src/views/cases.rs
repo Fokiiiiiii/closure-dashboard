@@ -118,7 +118,7 @@ fn search_form(l: Locale<'_>, id: &str, filter: &Filter) -> String {
     let states: Vec<(&str, String)> = STATES.iter().map(|s| (*s, state_label(l, s))).collect();
     let sources: Vec<(&str, String)> = SOURCES.iter().map(|s| (*s, escape(s))).collect();
     let mut form = format!(
-        "<form class=\"ed-form\" method=\"get\" action=\"/g/{}/cases\">",
+        "<form class=\"ed-form filter-form\" method=\"get\" action=\"/g/{}/cases\">",
         escape(id)
     );
     form.push_str(&input("user", &l.text(keys::CASE_USER), &filter.user, 20));

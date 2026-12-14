@@ -142,3 +142,48 @@
     schedule(form, 300);
   });
 })();
+
+(() => {
+  // A form that posts shows that it is working and cannot be sent twice by a second click.
+  // The button keeps its name and value, which a disabled one would drop from the request.
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.method !== "post") return;
+    if (form.getAttribute("aria-busy") === "true") {
+      event.preventDefault();
+      return;
+    }
+    // Wait for every other handler: one that cancels the submission leaves the form as it was.
+    setTimeout(() => {
+      if (event.defaultPrevented) return;
+      form.setAttribute("aria-busy", "true");
+      const button = event.submitter;
+      if (button) {
+        button.setAttribute("aria-disabled", "true");
+        button.dataset.submitting = "";
+      }
+      // A response that downloads a file leaves the page as it is, so the form wakes up again.
+      setTimeout(() => release(form), 8000);
+    });
+  });
+  const release = (form) => {
+    form.removeAttribute("aria-busy");
+    for (const button of form.querySelectorAll("[data-submitting]")) {
+      button.removeAttribute("aria-disabled");
+      delete button.dataset.submitting;
+    }
+  };
+  // Back and forward restore a page from the cache, with a form that is no longer sending.
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) for (const form of document.querySelectorAll("form[aria-busy]")) release(form);
+  });
+})();
+
+(() => {
+  // On a narrow screen the menu is one row that scrolls: bring the current page into view.
+  const nav = document.querySelector(".sidebar nav");
+  const current = nav && nav.querySelector('a[aria-current="page"]');
+  if (!current || nav.scrollWidth <= nav.clientWidth) return;
+  // The row is near the top of the page, so "nearest" never scrolls the page itself.
+  current.scrollIntoView({ block: "nearest", inline: "center" });
+})();
