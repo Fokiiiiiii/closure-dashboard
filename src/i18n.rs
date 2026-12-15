@@ -658,6 +658,9 @@ pub fn group_digits(n: u64) -> String {
     out
 }
 
+/// The languages the bot answers in; any other dashboard language reads the bot's English.
+const BOT_LANGUAGES: &[&str] = &["en", "ja"];
+
 pub const REGISTRY: &[Definition] = &[
     Definition {
         tag: "ja",
@@ -821,7 +824,11 @@ impl<'a> Locale<'a> {
     }
     #[must_use]
     pub fn bot_language(self) -> &'static str {
-        if self.tag == "ja" { "ja" } else { "en" }
+        BOT_LANGUAGES
+            .iter()
+            .copied()
+            .find(|language| *language == self.tag)
+            .unwrap_or("en")
     }
     #[must_use]
     pub fn text(self, key: &str) -> String {
@@ -1060,7 +1067,7 @@ mod tests {
         assert_eq!(catalogs.locale("ar").text("missing"), "missing");
         assert_eq!(catalogs.locale("ja").bot_language(), "ja");
         assert_eq!(catalogs.locale("en").bot_language(), "en");
-        assert_eq!(catalogs.locale("fr").bot_language(), "en");
+        assert_eq!(catalogs.locale("ar").bot_language(), "en");
         assert_eq!(catalogs.locale("ar").dir(), "rtl");
         assert_eq!(
             catalogs
