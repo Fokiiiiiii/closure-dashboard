@@ -1328,12 +1328,13 @@ async fn server_settings_render_and_save() {
     for expected in [
         "サーバー設定",
         "name=\"f.language\"",
-        "type=\"radio\"",
+        "<option value=\"auto\"",
         "name=\"f.prefix\"",
         "name=\"f.timezone\"",
-        ">自動</label>",
-        ">日本語</label>",
-        ">English</label>",
+        ">自動</option>",
+        ">日本語</option>",
+        ">English</option>",
+        ">スペイン語</option>",
         "name=\"f.log_channel\"",
         "name=\"f.moderator_roles\"",
         "不明なロール 99",
@@ -1359,10 +1360,13 @@ async fn server_settings_render_and_save() {
         ">auto</label>",
         ">ja</label>",
         ">en</label>",
+        ">auto</option>",
+        ">ja</option>",
+        ">es</option>",
     ] {
         assert!(!page.contains(forbidden), "{forbidden}");
     }
-    assert_eq!(page.matches("name=\"f.language\"").count(), 3);
+    assert_eq!(page.matches("name=\"f.language\"").count(), 1);
     assert!(page.contains("title=\"&lt;script&gt;description&lt;/script&gt;\""));
     let body = "etag=%221%22&f.language=ja&f.timezone=Asia%2FTokyo&f.prefix=%21&f.log_channel=11&roles_present=1&f.moderator_roles=13&f.moderator_roles=99";
     let result = response(&config, Method::POST, path, body).await;
