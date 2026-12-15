@@ -17,6 +17,7 @@ lang-auto = Automático
 lang-ja = Japonés
 lang-en = Inglés
 lang-es = Español
+lang-pt = Portugués
 inherited = Se usa el valor predeterminado.
 inherited-list = Se usa el valor predeterminado. Escribe "-" para dejarlo vacío a propósito.
 inherited-text-list = Se usa el valor predeterminado. Elimina todas las preguntas para dejar la lista vacía.

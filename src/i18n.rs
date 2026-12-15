@@ -47,7 +47,7 @@ pub mod keys {
         SETTINGS_TIMEZONE = "settings-timezone",
         SETTINGS_PREFIX = "settings-prefix", SETTINGS_LOG_CHANNEL = "settings-log-channel",
         SETTINGS_MODERATOR_ROLES = "settings-moderator-roles",
-        LANG_AUTO = "lang-auto", LANG_JA = "lang-ja", LANG_EN = "lang-en", LANG_ES = "lang-es",
+        LANG_AUTO = "lang-auto", LANG_JA = "lang-ja", LANG_EN = "lang-en", LANG_ES = "lang-es", LANG_PT = "lang-pt",
         CAT_MODERATION = "cat-moderation", CAT_COMMUNITY = "cat-community", CAT_SYSTEM = "cat-system", CAT_OTHER = "cat-other", SEC_WARN = "sec-warn", SEC_TIMEOUT = "sec-timeout", SEC_VOICE = "sec-voice", SEC_BAN = "sec-ban", SEC_BEHAVIOR = "sec-behavior", SEC_DESTINATION = "sec-destination", SEC_EVENTS = "sec-events", SEC_AUTO_DELETE = "sec-auto-delete", SEC_AUTO_REACT = "sec-auto-react", COL_CHANNEL = "col-channel", COL_ROLE = "col-role", COL_LEVEL = "col-level", COL_PERCENT = "col-percent", COL_AFTER = "col-after", COL_SKIP_PINNED = "col-skip-pinned", COL_EMOJIS = "col-emojis", COL_SKIP_BOTS = "col-skip-bots", COL_REMOVE = "col-remove", SEC_ESCALATION = "sec-escalation", COL_WARNS = "col-warns", COL_ACTION = "col-action", COL_DURATION = "col-duration", OPT_TIMEOUT = "opt-timeout", OPT_KICK = "opt-kick", OPT_BAN = "opt-ban", SEC_TEMPLATES = "sec-templates", COL_ID = "col-id", COL_PANEL_ID = "col-panel-id",
         COL_PANEL_NAME = "col-panel-name",
         COL_PANEL_DESCRIPTION = "col-panel-description",
@@ -659,7 +659,7 @@ pub fn group_digits(n: u64) -> String {
 }
 
 /// The languages the bot answers in; any other dashboard language reads the bot's English.
-const BOT_LANGUAGES: &[&str] = &["en", "ja", "es"];
+const BOT_LANGUAGES: &[&str] = &["en", "ja", "es", "pt"];
 
 pub const REGISTRY: &[Definition] = &[
     Definition {
@@ -679,6 +679,12 @@ pub const REGISTRY: &[Definition] = &[
         name: "Español",
         dir: "ltr",
         source: include_str!("../locales/es.ftl"),
+    },
+    Definition {
+        tag: "pt",
+        name: "Português (Brasil)",
+        dir: "ltr",
+        source: include_str!("../locales/pt.ftl"),
     },
 ];
 

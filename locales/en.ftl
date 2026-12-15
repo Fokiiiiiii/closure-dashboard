@@ -17,6 +17,7 @@ lang-auto = Automatic
 lang-ja = Japanese
 lang-en = English
 lang-es = Spanish
+lang-pt = Portuguese
 inherited = Using the default.
 inherited-list = Using the default. Enter "-" to make it empty on purpose.
 inherited-text-list = Using the default. Remove all questions to make the list empty.

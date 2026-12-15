@@ -90,7 +90,13 @@ pub fn settings(schema: &Value) -> Vec<Field> {
                 resolved["x-ui"]["widget"] = json!("channel");
             }
             let kind = if *name == "language" {
-                Kind::Enum(vec!["auto".into(), "ja".into(), "en".into(), "es".into()])
+                Kind::Enum(vec![
+                    "auto".into(),
+                    "ja".into(),
+                    "en".into(),
+                    "es".into(),
+                    "pt".into(),
+                ])
             } else if *name == "moderator_roles" {
                 Kind::Roles
             } else if let Some(values) = resolved["enum"].as_array() {
@@ -1700,7 +1706,13 @@ mod tests {
         assert_eq!(fields.len(), 3);
         assert_eq!(
             fields[0].kind,
-            Kind::Enum(vec!["auto".into(), "ja".into(), "en".into(), "es".into()])
+            Kind::Enum(vec![
+                "auto".into(),
+                "ja".into(),
+                "en".into(),
+                "es".into(),
+                "pt".into()
+            ])
         );
         let roles = fields.iter().find(|f| f.name == "moderator_roles").unwrap();
         assert_eq!(parse(roles, "1,+2"), Some(json!(["1", "+2"])));
