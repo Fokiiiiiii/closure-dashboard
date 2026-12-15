@@ -19,6 +19,7 @@ lang-en = English
 lang-es = Spanish
 lang-pt = Portuguese
 lang-ru = Russian
+lang-de = German
 inherited = Using the default.
 inherited-list = Using the default. Enter "-" to make it empty on purpose.
 inherited-text-list = Using the default. Remove all questions to make the list empty.
