@@ -336,6 +336,7 @@ fn enum_label(l: Locale<'_>, field: &Field, value: &str) -> String {
         "pt" if server_language => keys::LANG_PT,
         "ru" if server_language => keys::LANG_RU,
         "de" if server_language => keys::LANG_DE,
+        "fr" if server_language => keys::LANG_FR,
         "timeout" => keys::OPT_TIMEOUT,
         "kick" => keys::OPT_KICK,
         "ban" => keys::OPT_BAN,

@@ -20,6 +20,7 @@ lang-es = Spanisch
 lang-pt = Portugiesisch
 lang-ru = Russisch
 lang-de = Deutsch
+lang-fr = Französisch
 inherited = Standard wird verwendet.
 inherited-list = Standard wird verwendet. Gib "-" ein, um die Liste absichtlich leer zu lassen.
 inherited-text-list = Standard wird verwendet. Entferne alle Fragen, um die Liste zu leeren.

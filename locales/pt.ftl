@@ -20,6 +20,7 @@ lang-es = Espanhol
 lang-pt = Português
 lang-ru = Russo
 lang-de = Alemão
+lang-fr = Francês
 inherited = Usando o padrão.
 inherited-list = Usando o padrão. Digite "-" para deixar vazio de propósito.
 inherited-text-list = Usando o padrão. Remova todas as perguntas para deixar a lista vazia.

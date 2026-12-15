@@ -20,6 +20,7 @@ lang-es = スペイン語
 lang-pt = ポルトガル語
 lang-ru = ロシア語
 lang-de = ドイツ語
+lang-fr = フランス語
 inherited = 既定値を使用中です。
 inherited-list = 既定値を使用中です。意図的に空にするには「-」と入力します。
 inherited-text-list = 既定値を使用中です。空にするには質問をすべて削除してください。
