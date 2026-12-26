@@ -7,6 +7,7 @@ use crate::views;
 use axum::Form;
 use serde_json::json;
 use std::collections::HashMap;
+use std::time::Duration;
 
 struct BulkSelection {
     channel_id: String,
@@ -120,6 +121,18 @@ pub(super) async fn perform(
 
 const BULK_ACTION_LIMIT: usize = 50;
 const BULK_ACTION_PARALLELISM: usize = 5;
+/// How long a page of actions may take. Fifty tickets take longer than any other request.
+pub(super) const BULK_TIME: Duration = Duration::from_secs(28);
+/// When no more tickets are started: the ones under way may each take the ten seconds of a call to
+/// the bot, and the answer has to say what became of every ticket.
+const BULK_START_TIME: Duration = Duration::from_secs(17);
+
+/// Whether the path is the one [`bulk_perform`] answers.
+pub(super) fn is_bulk(path: &str) -> bool {
+    path.strip_prefix("/g/")
+        .and_then(|path| path.split_once('/'))
+        .is_some_and(|(_, rest)| rest == "tickets/actions")
+}
 
 #[allow(clippy::too_many_lines)]
 pub(super) async fn bulk_perform(
@@ -189,6 +202,7 @@ pub(super) async fn bulk_perform(
         return error_page(StatusCode::BAD_REQUEST, l, super::keys::INVALID, &headers);
     }
 
+    let started = tokio::time::Instant::now();
     let guilds = match app.api.guilds().await {
         Ok((guilds, _)) => guilds,
         Err(error) => return api_error(&error, l, &headers),
@@ -196,10 +210,23 @@ pub(super) async fn bulk_perform(
     let guild_label = guild_name(&guilds, &id);
     let mut results = selected
         .iter()
-        .map(|ticket| (ticket.number, ticket.channel_id.clone(), false, None))
+        .map(|ticket| {
+            (
+                ticket.number,
+                ticket.channel_id.clone(),
+                views::BulkOutcome::NotStarted,
+            )
+        })
         .collect::<Vec<_>>();
 
     for (batch_number, batch) in selected.chunks(BULK_ACTION_PARALLELISM).enumerate() {
+        if started.elapsed() >= BULK_START_TIME {
+            break;
+        }
+        for offset in 0..batch.len() {
+            results[batch_number * BULK_ACTION_PARALLELISM + offset].2 =
+                views::BulkOutcome::Failed(None);
+        }
         let mut tasks = tokio::task::JoinSet::new();
         for (offset, ticket) in batch.iter().enumerate() {
             let result_index = batch_number * BULK_ACTION_PARALLELISM + offset;
@@ -237,8 +264,10 @@ pub(super) async fn bulk_perform(
                 continue;
             };
             match result {
-                Ok(_) => results[index].2 = true,
-                Err(error) => results[index].3 = Some(error.status.as_u16()),
+                Ok(_) => results[index].2 = views::BulkOutcome::Done,
+                Err(error) => {
+                    results[index].2 = views::BulkOutcome::Failed(Some(error.status.as_u16()));
+                }
             }
         }
     }

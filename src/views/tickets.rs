@@ -262,13 +262,23 @@ fn render_ticket_list_pagination(
     }
 }
 
+/// What became of one ticket of a page of actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BulkOutcome {
+    Done,
+    /// The status the bot answered with, when it did.
+    Failed(Option<u16>),
+    /// The time was up before its turn came: nothing was done to it.
+    NotStarted,
+}
+
 pub(crate) fn ticket_bulk_results(
     l: Locale<'_>,
     headers: &HeaderMap,
     id: &str,
     name: &str,
     state: &str,
-    results: &[(u64, String, bool, Option<u16>)],
+    results: &[(u64, String, BulkOutcome)],
 ) -> String {
     let id_html = escape(id);
     let mut body = format!(
@@ -286,13 +296,14 @@ pub(crate) fn ticket_bulk_results(
         let _ = write!(body, "<th>{}</th>", l.text(key));
     }
     body.push_str("</tr></thead><tbody>");
-    for (number, channel_id, succeeded, status) in results {
+    for (number, channel_id, outcome) in results {
         let channel = escape(channel_id);
-        let result = if *succeeded {
-            l.text(keys::TICKET_BULK_SUCCEEDED)
-        } else {
-            l.text(keys::TICKET_BULK_FAILED)
+        let (result, status) = match outcome {
+            BulkOutcome::Done => (keys::TICKET_BULK_SUCCEEDED, None),
+            BulkOutcome::Failed(status) => (keys::TICKET_BULK_FAILED, *status),
+            BulkOutcome::NotStarted => (keys::TICKET_BULK_NOT_STARTED, None),
         };
+        let result = l.text(result);
         let status = status.map_or_else(|| "—".to_owned(), |status| format!("HTTP {status}"));
         let _ = write!(
             body,

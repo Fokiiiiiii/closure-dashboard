@@ -61,10 +61,16 @@ pub(crate) fn servers(
     l: Locale<'_>,
     headers: &HeaderMap,
     guilds: &[(String, String, bool)],
+    partial: bool,
 ) -> String {
     let mut body = format!(
-        "<main class=\"center\"><div class=\"server-column\"><h1>{}</h1><div class=\"server-list\">",
-        l.text(keys::SERVERS)
+        "<main class=\"center\"><div class=\"server-column\"><h1>{}</h1>{}<div class=\"server-list\">",
+        l.text(keys::SERVERS),
+        if partial {
+            format!("<p role=\"status\">{}</p>", l.text(keys::SERVERS_PARTIAL))
+        } else {
+            String::new()
+        }
     );
     for (id, name, editable) in guilds {
         let _ = write!(
@@ -75,7 +81,7 @@ pub(crate) fn servers(
             escape(name)
         );
     }
-    if guilds.is_empty() {
+    if guilds.is_empty() && !partial {
         let _ = write!(body, "<p class=\"card empty\">{}</p>", l.text(keys::EMPTY));
     }
     let _ = write!(
@@ -230,7 +236,8 @@ pub(crate) use ticket_notifications::{
 };
 pub(crate) use ticket_settings::{TicketSettingsPage, ticket_blacklist_page, ticket_settings_page};
 pub(crate) use tickets::{
-    ticket as ticket_page, ticket_bulk_results, tickets as tickets_page, transcript_img_src,
+    BulkOutcome, ticket as ticket_page, ticket_bulk_results, tickets as tickets_page,
+    transcript_img_src,
 };
 pub(crate) use transcripts::{
     TRANSCRIPT_COLUMNS, TranscriptActionTokens, TranscriptFilters, TranscriptLabelTokens,
@@ -345,7 +352,12 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(axum::http::header::COOKIE, "theme=dark".parse().unwrap());
         let pages = [
-            servers(l, &headers, &[("42".into(), "<script>".into(), true)]),
+            servers(
+                l,
+                &headers,
+                &[("42".into(), "<script>".into(), true)],
+                false,
+            ),
             error(l, &headers, "error"),
             shell(l, &headers, "42", "server", keys::MODULES, "content", false),
         ];

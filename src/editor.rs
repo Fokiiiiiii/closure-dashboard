@@ -431,9 +431,15 @@ fn member(prop: &Prop, path: &str, state: &State, errors: &mut Errors) -> Option
     }
 }
 
+/// A value as it was written: a text area sends its line breaks as CR LF, and the bot keeps LF.
+/// Spaces around it are left out.
+fn written(state: &State, path: &str) -> String {
+    one(state, path).replace("\r\n", "\n").trim().to_owned()
+}
+
 /// The value the inputs under `path` hold; `None` when they hold nothing.
 pub fn parse(node: &Node, path: &str, state: &State, errors: &mut Errors) -> Option<Value> {
-    let text = one(state, path).trim();
+    let text: &str = &written(state, path);
     let refuse = |errors: &mut Errors| {
         errors.push((path.to_owned(), Why::Invalid));
         None
@@ -778,5 +784,19 @@ mod tests {
                 ("c.2.__k".to_owned(), Why::Invalid)
             ]
         );
+    }
+
+    #[test]
+    fn the_line_breaks_of_a_text_area_are_counted_and_kept_as_one_character() {
+        let node = node(
+            "reason",
+            &json!({"type": "string", "minLength": 1, "maxLength": 5}),
+        )
+        .unwrap();
+        let state = State::from([("r".to_owned(), vec!["ab\r\ncd".to_owned()])]);
+        let mut errors = Errors::new();
+        let value = parse(&node, "r", &state, &mut errors);
+        assert_eq!(value, Some(json!("ab\ncd")));
+        assert!(errors.is_empty());
     }
 }

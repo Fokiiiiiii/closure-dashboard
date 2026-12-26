@@ -17,7 +17,10 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http_body_util::BodyExt;
 use hyper_rustls::HttpsConnectorBuilder;
-use hyper_util::{client::legacy::Client, rt::TokioExecutor};
+use hyper_util::{
+    client::legacy::{Client, connect::HttpConnector},
+    rt::TokioExecutor,
+};
 use serde_json::{Value, json};
 use std::{collections::HashMap, io::Read, time::Duration};
 use subtle::ConstantTimeEq;
@@ -49,23 +52,34 @@ struct App {
     nonces: std::sync::Arc<Nonces>,
     /// What the first page listed for each person lately.
     listings: std::sync::Arc<Listings>,
+    asking: std::sync::Arc<tokio::sync::Semaphore>,
+    sign_ins: std::sync::Arc<tokio::sync::Semaphore>,
+    /// The sign-ins that came back from Discord: each does so once.
+    states: std::sync::Arc<Nonces>,
 }
 
 /// Servers the first page listed per person, kept briefly so a reload does not ask the bot again.
 /// Each server page checks access itself, so a stale entry only shows or hides a link for a minute.
 #[derive(Default)]
-struct Listings(std::sync::Mutex<std::collections::HashMap<String, Listing>>);
+struct Listings {
+    made: std::sync::Mutex<HashMap<String, Listing>>,
+    /// The (server, person) pairs where the person is no member, and when that was answered. The
+    /// bot asks Discord each time for somebody it does not know, so it is not asked at every visit.
+    absent: std::sync::Mutex<HashMap<(String, String), std::time::Instant>>,
+}
 
 /// When a listing was made, and the (id, name) of each server in it.
 type Listing = (std::time::Instant, Vec<(String, String, bool)>);
 
 const LISTING_AGE: Duration = Duration::from_mins(1);
 const LISTING_PEOPLE: usize = 10_000;
+const ABSENT_AGE: Duration = Duration::from_mins(5);
+const ABSENT_PAIRS: usize = 100_000;
 
 impl Listings {
     fn get(&self, actor: &str) -> Option<Vec<(String, String, bool)>> {
         let kept = self
-            .0
+            .made
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (at, list) = kept.get(actor)?;
@@ -74,7 +88,7 @@ impl Listings {
 
     fn put(&self, actor: &str, list: Vec<(String, String, bool)>) {
         let mut kept = self
-            .0
+            .made
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if kept.len() >= LISTING_PEOPLE {
@@ -84,6 +98,31 @@ impl Listings {
             kept.clear();
         }
         kept.insert(actor.to_owned(), (std::time::Instant::now(), list));
+    }
+
+    fn is_absent(&self, guild: &str, actor: &str) -> bool {
+        self.absent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(guild.to_owned(), actor.to_owned()))
+            .is_some_and(|at| at.elapsed() < ABSENT_AGE)
+    }
+
+    fn put_absent(&self, guild: &str, actor: &str) {
+        let mut absent = self
+            .absent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if absent.len() >= ABSENT_PAIRS {
+            absent.retain(|_, at| at.elapsed() < ABSENT_AGE);
+        }
+        if absent.len() >= ABSENT_PAIRS {
+            absent.clear();
+        }
+        absent.insert(
+            (guild.to_owned(), actor.to_owned()),
+            std::time::Instant::now(),
+        );
     }
 }
 
@@ -133,11 +172,30 @@ impl Nonces {
         }
         true
     }
+
+    /// Lets a token be used once more: what it was used for may not have happened.
+    fn give_back(&self, nonce: &str) {
+        let mut used = self
+            .used
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (set, order) = &mut *used;
+        if set.remove(nonce) {
+            order.retain(|kept| kept != nonce);
+        }
+    }
 }
 
 /// How many requests the dashboard handles at once; the others are turned away at once.
 const MAX_IN_FLIGHT: usize = 128;
 const INDEX_PARALLEL: usize = 8;
+/// The servers asked about at once for the first pages of everybody together.
+const INDEX_PARALLEL_ALL: usize = 16;
+/// How long the first page waits for the servers; the ones not heard of by then are left out.
+const INDEX_TIME: Duration = Duration::from_secs(12);
+/// The sign-ins checked with Discord at once. Anybody can start one, so they have few places of
+/// their own and cannot take those of the pages.
+const SIGN_INS: usize = 8;
 /// How long one request may take, the call to the bot API included.
 const REQUEST_TIME: Duration = Duration::from_secs(30);
 
@@ -155,6 +213,9 @@ pub fn router(config: Config) -> Router {
         busy: std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_IN_FLIGHT)),
         nonces: std::sync::Arc::new(Nonces::default()),
         listings: std::sync::Arc::new(Listings::default()),
+        asking: std::sync::Arc::new(tokio::sync::Semaphore::new(INDEX_PARALLEL_ALL)),
+        sign_ins: std::sync::Arc::new(tokio::sync::Semaphore::new(SIGN_INS)),
+        states: std::sync::Arc::new(Nonces::default()),
     };
     Router::new()
         .route("/", get(index))
@@ -532,10 +593,7 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
     } else if let Ok(permit) = std::sync::Arc::clone(&app.busy).try_acquire_owned() {
         Some(permit)
     } else {
-        let mut busy = (StatusCode::SERVICE_UNAVAILABLE, "busy").into_response();
-        busy.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
-        return busy;
+        return busy();
     };
     let request_headers = request.headers().clone();
     let path = request.uri().path();
@@ -630,6 +688,12 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
         .or_insert_with(|| content_security_policy("https: data:"));
     response
 }
+fn busy() -> Response {
+    let mut busy = (StatusCode::SERVICE_UNAVAILABLE, "busy").into_response();
+    busy.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
+    busy
+}
 pub(crate) fn content_security_policy(img_src: &str) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src {img_src}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -637,7 +701,12 @@ pub(crate) fn content_security_policy(img_src: &str) -> HeaderValue {
     .unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'"))
 }
 async fn run(next: Next, request: Request) -> Response {
-    tokio::time::timeout(Duration::from_secs(15), next.run(request))
+    let time = if ticket_actions::is_bulk(request.uri().path()) {
+        ticket_actions::BULK_TIME
+    } else {
+        Duration::from_secs(15)
+    };
+    tokio::time::timeout(time, next.run(request))
         .await
         .unwrap_or_else(|_| StatusCode::GATEWAY_TIMEOUT.into_response())
 }
@@ -701,7 +770,11 @@ async fn discord(State(app): State<App>, headers: HeaderMap) -> Response {
             &headers,
         );
     }
-    let state = URL_SAFE_NO_PAD.encode(bytes);
+    let state = session::sign_state(
+        &URL_SAFE_NO_PAD.encode(bytes),
+        &app.config.session_secret.0,
+        session::now(),
+    );
     let query = serde_urlencoded::to_string([
         ("client_id", app.config.client_id.as_str()),
         ("redirect_uri", app.config.redirect_uri.as_str()),
@@ -718,7 +791,10 @@ async fn discord(State(app): State<App>, headers: HeaderMap) -> Response {
         )],
     )
         .into_response();
-    set_cookie(response, &cookie_value(&app, "oauth_state", &state, 600))
+    set_cookie(
+        response,
+        &cookie_value(&app, "oauth_state", &state, session::STATE_AGE),
+    )
 }
 async fn callback(
     State(app): State<App>,
@@ -740,9 +816,19 @@ async fn callback(
     {
         return failure();
     }
+    let Some(token) = session::verify_state(state, &app.config.session_secret.0, session::now())
+    else {
+        return failure();
+    };
     let Some(code) = query.get("code") else {
         return failure();
     };
+    let Ok(_place) = app.sign_ins.try_acquire() else {
+        return busy();
+    };
+    if !app.states.take(token) {
+        return failure();
+    }
     let form = serde_urlencoded::to_string([
         ("client_id", app.config.client_id.as_str()),
         ("client_secret", app.config.client_secret.0.as_str()),
@@ -757,40 +843,19 @@ async fn callback(
         .enable_http1()
         .build();
     let client: Client<_, Body> = Client::builder(TokioExecutor::new()).build(connector);
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        let req = axum::http::Request::builder()
-            .method(Method::POST)
-            .uri(format!("{}/oauth2/token", app.config.discord_api))
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(form))
-            .ok()?;
-        let res = client.request(req).await.ok()?;
-        if !res.status().is_success() {
-            return None;
-        }
-        let json: Value =
-            serde_json::from_slice(&res.into_body().collect().await.ok()?.to_bytes()).ok()?;
-        let token = json["access_token"].as_str()?;
-        let req = axum::http::Request::builder()
-            .uri(format!("{}/users/@me", app.config.discord_api))
-            .header(header::AUTHORIZATION, format!("Bearer {token}"))
-            .body(Body::empty())
-            .ok()?;
-        let res = client.request(req).await.ok()?;
-        if !res.status().is_success() {
-            return None;
-        }
-        let json: Value =
-            serde_json::from_slice(&res.into_body().collect().await.ok()?.to_bytes()).ok()?;
-        json["id"]
-            .as_str()
-            .filter(|id| session::snowflake(id))
-            .map(str::to_owned)
-    })
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        discord_user(&client, &app.config.discord_api, form),
+    )
     .await
-    .ok()
-    .flatten();
-    let Some(id) = result else { return failure() };
+    .unwrap_or(Err("Discord did not answer in time".to_owned()));
+    let id = match result {
+        Ok(id) => id,
+        Err(why) => {
+            tracing::warn!(why, "a sign-in failed");
+            return failure();
+        }
+    };
     let response = set_cookie(
         Redirect::to("/").into_response(),
         &cookie_value(&app, "oauth_state", "", 0),
@@ -805,6 +870,58 @@ async fn callback(
         ),
     )
 }
+/// Exchanges the code of a sign-in and asks Discord whose it is. The error says which step failed;
+/// it holds nothing of the code, the secret or the token.
+async fn discord_user(
+    client: &Client<hyper_rustls::HttpsConnector<HttpConnector>, Body>,
+    discord: &str,
+    form: String,
+) -> Result<String, String> {
+    let ask = async |request: Result<axum::http::Request<Body>, axum::http::Error>, step: &str| {
+        let request = request.map_err(|_| format!("the request for {step} could not be made"))?;
+        let answer = client
+            .request(request)
+            .await
+            .map_err(|error| format!("Discord could not be reached for {step}: {error}"))?;
+        let status = answer.status();
+        if !status.is_success() {
+            return Err(format!("Discord answered {status} for {step}"));
+        }
+        let body = answer
+            .into_body()
+            .collect()
+            .await
+            .map_err(|error| format!("the answer for {step} broke off: {error}"))?
+            .to_bytes();
+        serde_json::from_slice::<Value>(&body)
+            .map_err(|_| format!("the answer for {step} is not JSON"))
+    };
+    let token = ask(
+        axum::http::Request::builder()
+            .method(Method::POST)
+            .uri(format!("{discord}/oauth2/token"))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form)),
+        "the token",
+    )
+    .await?;
+    let token = token["access_token"]
+        .as_str()
+        .ok_or("Discord gave no token")?;
+    let person = ask(
+        axum::http::Request::builder()
+            .uri(format!("{discord}/users/@me"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty()),
+        "the user",
+    )
+    .await?;
+    person["id"]
+        .as_str()
+        .filter(|id| session::snowflake(id))
+        .map(str::to_owned)
+        .ok_or_else(|| "Discord gave no user".to_owned())
+}
 async fn logout(State(app): State<App>) -> Response {
     set_cookie(
         Redirect::to("/login").into_response(),
@@ -817,7 +934,7 @@ async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
         return Redirect::to("/login").into_response();
     };
     if let Some(allowed) = app.listings.get(&actor) {
-        return servers_page(l, &headers, &allowed);
+        return servers_page(l, &headers, &allowed, false);
     }
     let (guilds, _) = match app.api.guilds().await {
         Ok(v) => v,
@@ -831,6 +948,9 @@ async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
         let Some(id) = guild["id"].as_str().filter(|s| session::snowflake(s)) else {
             continue;
         };
+        if app.listings.is_absent(id, &actor) {
+            continue;
+        }
         let name = guild["name"].as_str().unwrap_or(id).to_owned();
         let (id, app, actor, places) = (
             id.to_owned(),
@@ -840,41 +960,71 @@ async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
         );
         asking.spawn(async move {
             let _place = places.acquire_owned().await.ok();
+            let _shared = app.asking.acquire().await.ok();
             let answer = app.api.access(&id, &actor).await;
             (order, id, name, answer)
         });
     }
     let mut found = Vec::new();
-    while let Some(done) = asking.join_next().await {
-        let Ok((order, id, name, answer)) = done else {
-            return error_page(StatusCode::BAD_GATEWAY, l, keys::UNAVAILABLE, &headers);
+    // A server that cannot be asked about now does not keep the others from being shown.
+    let mut partial = false;
+    let mut failed = None;
+    let until = tokio::time::Instant::now() + INDEX_TIME;
+    loop {
+        let done = match tokio::time::timeout_at(until, asking.join_next()).await {
+            Ok(None) => break,
+            Ok(Some(Ok(done))) => done,
+            Ok(Some(Err(_))) => {
+                partial = true;
+                continue;
+            }
+            Err(_) => {
+                partial = true;
+                break;
+            }
         };
+        let (order, id, name, answer) = done;
         match answer {
             Ok((access, _)) if access["allowed"] == true || may_view_cases(&access) => {
                 let editable = access["allowed"] == true;
                 found.push((order, id, name, editable));
             }
-            Ok(_) => {}
-            Err(e) => return api_error(&e, l, &headers),
+            Ok((access, _)) => {
+                if access["reason"] == "not_member" {
+                    app.listings.put_absent(&id, &actor);
+                }
+            }
+            // The bot left that server since it was listed.
+            Err(error) if error.status == StatusCode::NOT_FOUND => {}
+            Err(error) => {
+                partial = true;
+                failed.get_or_insert(error);
+            }
         }
+    }
+    if let Some(error) = failed.filter(|_| found.is_empty()) {
+        return api_error(&error, l, &headers);
     }
     found.sort_by_key(|(order, _, _, _)| *order);
     let allowed: Vec<(String, String, bool)> = found
         .into_iter()
         .map(|(_, id, name, editable)| (id, name, editable))
         .collect();
-    app.listings.put(&actor, allowed.clone());
-    servers_page(l, &headers, &allowed)
+    if !partial {
+        app.listings.put(&actor, allowed.clone());
+    }
+    servers_page(l, &headers, &allowed, partial)
 }
 fn servers_page(
     l: Locale<'_>,
     headers: &HeaderMap,
     allowed: &[(String, String, bool)],
+    partial: bool,
 ) -> Response {
-    if let [(id, _, editable)] = allowed {
+    if let ([(id, _, editable)], false) = (allowed, partial) {
         return Redirect::to(&views::server_page(id, *editable)).into_response();
     }
-    Html(views::servers(l, headers, allowed)).into_response()
+    Html(views::servers(l, headers, allowed, partial)).into_response()
 }
 fn module_names(schema: &Value) -> serde_json::Map<String, Value> {
     let modules = &schema["properties"]["modules"];

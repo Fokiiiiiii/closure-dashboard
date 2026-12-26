@@ -119,11 +119,10 @@ impl Api {
         request: Request<Body>,
     ) -> Result<(StatusCode, Option<String>, Bytes), ApiError> {
         tokio::time::timeout(Duration::from_secs(10), async {
-            let response = self
-                .client
-                .request(request)
-                .await
-                .map_err(|_| ApiError::unavailable())?;
+            let response = self.client.request(request).await.map_err(|error| {
+                tracing::warn!(%error, "the bot could not be reached");
+                ApiError::unavailable()
+            })?;
             let status = response.status();
             let etag = response
                 .headers()
@@ -139,7 +138,10 @@ impl Api {
             Ok::<_, ApiError>((status, etag, bytes))
         })
         .await
-        .map_err(|_| ApiError::unavailable())?
+        .map_err(|_| {
+            tracing::warn!("the bot did not answer in time");
+            ApiError::unavailable()
+        })?
     }
     /// [`Self::request`] with an `Idempotency-Key`: the bot acts once, however often it arrives.
     ///
@@ -183,6 +185,11 @@ impl Api {
             .body(request_body)
             .map_err(|_| ApiError::unavailable())?;
         let (status, etag, bytes) = self.transport(request).await?;
+        if status.is_server_error() || status == StatusCode::UNAUTHORIZED {
+            // The path without its query, which can hold what somebody searched for.
+            let path = path.split('?').next().unwrap_or(path);
+            tracing::warn!(%status, path, "the bot answered with an error");
+        }
         let mut data: Value = match serde_json::from_slice(&bytes) {
             Ok(v) => v,
             Err(_) if !status.is_success() => {

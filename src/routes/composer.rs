@@ -365,13 +365,26 @@ pub(super) async fn send_post(
         }),
     };
     let result = app.api.send_message(&id, &post, &actor).await;
-    let banner = sent_banner(l, result, (edit_id.is_some(), send_at, zone));
+    // Nobody knows whether this one arrived. The same token goes on the form that is shown again,
+    // so that the bot tells a second press from a new message.
+    let unknown = result.as_ref().is_err_and(|error| {
+        error.status.is_server_error() || error.status == StatusCode::REQUEST_TIMEOUT
+    });
+    let banner = if unknown {
+        (false, l.text(keys::CP_SEND_UNKNOWN))
+    } else {
+        sent_banner(l, result, (edit_id.is_some(), send_at, zone))
+    };
     let mut keep = request.keep;
-    if send_at.is_some() {
+    if send_at.is_some() && !unknown {
         keep.when.clear();
     }
-    // The form that is shown again is a new one, with a token of its own.
-    keep.nonce.clear();
+    if unknown {
+        app.nonces.give_back(&keep.nonce);
+    } else {
+        // The form that is shown again is a new one, with a token of its own.
+        keep.nonce.clear();
+    }
     send_view(&app, &id, &headers, request.form, keep, vec![banner]).await
 }
 
